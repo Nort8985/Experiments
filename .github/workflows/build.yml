@@ -60,12 +60,15 @@ jobs:
             cp -r assets/. android/app/src/main/assets/game/assets/
           fi
 
-      - name: Commit version.json and bundled copy
+      - name: Commit version, badge and bundled copy
         if: github.ref == 'refs/heads/main'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add version.json android/app/src/main/assets/game/
+          # index.html is included because update_version.py rewrites the
+          # version badge in it; committing it keeps the hash in version.json
+          # valid on the next run (otherwise the version bumps every push).
+          git add version.json index.html android/app/src/main/assets/game/
           if ! git diff --cached --quiet; then
             git commit -m "chore: update game version [skip ci]"
             git push

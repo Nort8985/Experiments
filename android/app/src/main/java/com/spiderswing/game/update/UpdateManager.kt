@@ -9,45 +9,40 @@ import com.spiderswing.game.config.AppConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 import java.security.MessageDigest
+import javax.net.ssl.SSLException
 
 /** UI states emitted by [UpdateManager]. Rendered by MainActivity. */
 sealed interface UpdateState {
     data object Checking : UpdateState
     data class UpToDate(val version: String) : UpdateState
-    data class UpdateAvailable(val current: String, val remote: String) : UpdateState
-    data class Downloading(
-        val currentFile: String,
-        val filesDone: Int,
-        val filesTotal: Int,
-        val percent: Int
-    ) : UpdateState
-    data object Verifying : UpdateState
-    data object Switching : UpdateState
+    data class Downloading(val percent: Int) : UpdateState
     data class Done(val version: String) : UpdateState
-    data class Error(
-        val message: String,
-        val hasLocalGame: Boolean
-    ) : UpdateState
-    data class AppUpdateRequired(
-        val requiredMin: Int,
-        val currentAppVersionCode: Int,
-        val hasLocalGame: Boolean
-    ) : UpdateState
+    data class Error(val message: String, val hasLocalGame: Boolean) : UpdateState
 }
 
 /**
- * Checks GitHub for a new game version and atomically installs it.
+ * Checks GitHub for a new game file and atomically installs it.
  *
- * Flow:
- *  1. Fetch version.json (with retries/timeouts).
- *  2. Compare with the local version. Equal or older -> play local.
- *  3. Newer -> build the new version in staging/ (copy unchanged files,
- *     download changed ones, verify SHA-256 of every file).
- *  4. Verify the complete staging directory, then atomically swap it
- *     into current/. On any failure the previous version stays active.
+ * Flow (button-triggered, no version.json):
+ *  1. Download index.html directly from raw.githubusercontent.com with a
+ *     `Cache-Control: no-cache` request header, long timeouts and up to
+ *     [AppConfig.MAX_RETRIES] attempts separated by a short delay.
+ *  2. Sanity-check that the response really is the game page.
+ *  3. Re-read the staged file and verify its SHA-256 matches the bytes that
+ *     were downloaded — only after this check may the working copy change.
+ *  4. If that SHA-256 equals the local file's, there is nothing to do.
+ *  5. Otherwise atomically swap staging/ into current/ (the old version
+ *     stays in backup/). On any failure the previous version stays active.
+ *
+ * On failure the error message carries the real cause (HTTP code, timeout,
+ * DNS, TLS...), not just the attempt count.
  *
  * The updater never touches user saves: it only reads/writes filesDir/game.
  */
@@ -60,185 +55,134 @@ class UpdateManager(
         withContext(Dispatchers.IO) {
             onState(UpdateState.Checking)
 
+            val localVersion = storage.getCurrentVersion() ?: AppConfig.BUNDLED_VERSION
+
             if (!isOnline()) {
                 if (storage.hasGame()) {
-                    onState(UpdateState.UpToDate(storage.getCurrentVersion() ?: AppConfig.BUNDLED_VERSION))
+                    onState(UpdateState.UpToDate(localVersion))
                 } else {
                     onState(UpdateState.Error("Нет соединения с интернетом", hasLocalGame = false))
                 }
                 return@withContext
             }
 
-            val remote: VersionInfo = try {
-                fetchVersionInfo()
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to fetch version.json", e)
-                if (storage.hasGame()) {
-                    onState(
-                        UpdateState.Error(
-                            "Не удалось проверить обновления. Проверьте соединение.",
-                            hasLocalGame = true
-                        )
-                    )
-                } else {
-                    onState(
-                        UpdateState.Error(
-                            "Не удалось загрузить игру. Проверьте соединение.",
-                            hasLocalGame = false
-                        )
-                    )
+            // 1) Download the game file with retries.
+            storage.clearStaging()
+            val staged = File(storage.stagingDir, "index.html")
+            var downloadedSha: String? = null
+            var lastError: Exception? = null
+            for (attempt in 1..AppConfig.MAX_RETRIES) {
+                try {
+                    downloadedSha = downloadOnce(staged)
+                    break
+                } catch (e: Exception) {
+                    lastError = e
+                    Log.w(TAG, "Download attempt $attempt failed: ${e.message}")
+                    staged.delete()
+                    if (attempt < AppConfig.MAX_RETRIES) {
+                        Thread.sleep(AppConfig.RETRY_BASE_DELAY_MS * attempt)
+                    }
                 }
+            }
+            val sha = downloadedSha
+            if (sha == null) {
+                storage.clearStaging()
+                val message = describeError(lastError) +
+                    " (попыток: ${AppConfig.MAX_RETRIES})"
+                onState(UpdateState.Error(message, hasLocalGame = storage.hasGame()))
                 return@withContext
             }
 
-            // Validate every path in the manifest before touching the disk.
-            for (file in remote.files) {
-                if (!FileHashes.isSafeRelativePath(file.path)) {
-                    onState(UpdateState.Error("Некорректный путь файла в version.json: ${file.path}", storage.hasGame()))
-                    return@withContext
-                }
-            }
-
-            if (BuildConfig.VERSION_CODE < remote.minAppVersion) {
+            // 2) The response must actually be the game page.
+            val html = try {
+                staged.readText(Charsets.UTF_8)
+            } catch (e: Exception) {
+                storage.clearStaging()
                 onState(
-                    UpdateState.AppUpdateRequired(
-                        requiredMin = remote.minAppVersion,
-                        currentAppVersionCode = BuildConfig.VERSION_CODE,
+                    UpdateState.Error(
+                        "Не удалось прочитать загруженный файл: ${e.message ?: "ошибка чтения"}",
+                        hasLocalGame = storage.hasGame()
+                    )
+                )
+                return@withContext
+            }
+            if (!looksLikeGame(html)) {
+                storage.clearStaging()
+                onState(
+                    UpdateState.Error(
+                        "Сервер вернул не игровую страницу — обновление отменено",
                         hasLocalGame = storage.hasGame()
                     )
                 )
                 return@withContext
             }
 
-            val localVersion = storage.getCurrentVersion() ?: "0.0.0"
-            if (compareVersions(remote.version, localVersion) <= 0) {
+            // 3) SHA-256 of the staged file must match the downloaded bytes.
+            val stagedSha = FileHashes.sha256(staged)
+            if (!stagedSha.equals(sha, ignoreCase = true)) {
+                storage.clearStaging()
+                onState(
+                    UpdateState.Error(
+                        "Файл повреждён при записи (SHA-256 не совпал) — обновление отменено",
+                        hasLocalGame = storage.hasGame()
+                    )
+                )
+                return@withContext
+            }
+
+            // 4) Nothing new?
+            val localFile = File(storage.currentDir, "index.html")
+            if (localFile.isFile &&
+                FileHashes.sha256(localFile).equals(stagedSha, ignoreCase = true)
+            ) {
+                storage.clearStaging()
                 onState(UpdateState.UpToDate(localVersion))
                 return@withContext
             }
 
-            onState(UpdateState.UpdateAvailable(localVersion, remote.version))
-
-            // Build the new version in staging/.
-            storage.clearStaging()
-            val total = remote.files.size
-            var done = 0
-            try {
-                for (file in remote.files) {
-                    onState(
-                        UpdateState.Downloading(
-                            currentFile = file.path,
-                            filesDone = done,
-                            filesTotal = total,
-                            percent = if (total > 0) (done * 100 / total) else 0
-                        )
-                    )
-                    installFile(file)
-                    done++
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Update failed during download", e)
+            // 5) Atomic switch — only now the working HTML is replaced.
+            val remoteVersion = parseVersion(html) ?: stagedSha.take(8)
+            if (!storage.swapStagingToCurrent()) {
                 storage.clearStaging()
                 onState(
                     UpdateState.Error(
-                        "Ошибка загрузки обновления: ${e.message ?: "неизвестная ошибка"}",
+                        "Не удалось установить обновление",
                         hasLocalGame = storage.hasGame()
                     )
                 )
                 return@withContext
             }
-
-            // Verify the complete staging directory before switching.
-            onState(UpdateState.Verifying)
-            try {
-                for (file in remote.files) {
-                    val staged = FileHashes.resolveWithin(storage.stagingDir, file.path)
-                        ?: throw IllegalStateException("unsafe path: ${file.path}")
-                    if (!staged.isFile) throw IllegalStateException("missing file: ${file.path}")
-                    val actual = FileHashes.sha256(staged)
-                    if (!actual.equals(file.sha256, ignoreCase = true)) {
-                        throw IllegalStateException("hash mismatch: ${file.path}")
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Update failed verification", e)
-                storage.clearStaging()
-                onState(
-                    UpdateState.Error(
-                        "Проверка файлов не пройдена: ${e.message ?: ""}",
-                        hasLocalGame = storage.hasGame()
-                    )
-                )
-                return@withContext
-            }
-
-            // Atomic switch to the new version.
-            onState(UpdateState.Switching)
-            val switched = storage.swapStagingToCurrent()
-            if (!switched) {
-                onState(UpdateState.Error("Не удалось установить обновление", storage.hasGame()))
-                return@withContext
-            }
-            storage.setCurrentVersion(remote.version)
-            onState(UpdateState.Done(remote.version))
+            storage.setCurrentVersion(remoteVersion)
+            onState(UpdateState.Done(remoteVersion))
         }
     }
 
-    /** Copies the unchanged file from current/ or downloads it into staging/. */
-    private fun installFile(file: GameFile) {
-        val dest = FileHashes.resolveWithin(storage.stagingDir, file.path)
-            ?: throw IllegalStateException("unsafe path: ${file.path}")
-        val current = FileHashes.resolveWithin(storage.currentDir, file.path)
-        if (current != null && current.isFile) {
-            try {
-                if (FileHashes.sha256(current).equals(file.sha256, ignoreCase = true)) {
-                    dest.parentFile?.mkdirs()
-                    current.copyTo(dest, overwrite = true)
-                    return
-                }
-            } catch (_: Exception) {
-                // Fall through to download.
-            }
-        }
-        downloadWithRetries(file, dest)
-    }
-
-    private fun downloadWithRetries(file: GameFile, dest: File) {
-        var lastError: Exception? = null
-        for (attempt in 1..AppConfig.MAX_RETRIES) {
-            try {
-                downloadOnce(file, dest)
-                return
-            } catch (e: Exception) {
-                lastError = e
-                Log.w(TAG, "Download attempt $attempt failed for ${file.path}: ${e.message}")
-                dest.delete()
-                if (attempt < AppConfig.MAX_RETRIES) {
-                    Thread.sleep(AppConfig.RETRY_BASE_DELAY_MS * attempt)
-                }
-            }
-        }
-        throw IllegalStateException(
-            "Не удалось скачать ${file.path} после ${AppConfig.MAX_RETRIES} попыток",
-            lastError
-        )
-    }
-
-    private fun downloadOnce(file: GameFile, dest: File) {
-        val url = URL(AppConfig.RAW_BASE_URL + file.path.replace(" ", "%20"))
-        val connection = url.openConnection() as HttpURLConnection
+    /** One download attempt: streams index.html into [dest] with progress. Returns its SHA-256. */
+    private fun downloadOnce(dest: File): String {
+        val connection = URL(AppConfig.GAME_INDEX_URL).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = AppConfig.CONNECT_TIMEOUT_MS
             connection.readTimeout = AppConfig.READ_TIMEOUT_MS
             connection.instanceFollowRedirects = true
+            connection.useCaches = false
+            // Ask every cache in between not to serve a stale copy.
+            connection.setRequestProperty("Cache-Control", "no-cache")
+            connection.setRequestProperty("Pragma", "no-cache")
             connection.setRequestProperty("User-Agent", "SpiderSwing-Android/${BuildConfig.VERSION_NAME}")
-            connection.setRequestProperty("Accept", "*/*")
+            connection.setRequestProperty("Accept", "text/html,*/*")
             connection.connect()
+
             val code = connection.responseCode
             if (code != HttpURLConnection.HTTP_OK) {
-                throw IllegalStateException("HTTP $code for ${file.path}")
+                throw HttpStatusException(code, connection.responseMessage)
             }
+
+            val total = connection.contentLengthLong
             dest.parentFile?.mkdirs()
+            onState(UpdateState.Downloading(0))
             val digest = MessageDigest.getInstance("SHA-256")
+            var received = 0L
+            var lastPercent = -1
             connection.inputStream.use { input ->
                 dest.outputStream().use { output ->
                     val buffer = ByteArray(8192)
@@ -247,50 +191,18 @@ class UpdateManager(
                         if (read < 0) break
                         digest.update(buffer, 0, read)
                         output.write(buffer, 0, read)
+                        received += read
+                        if (total > 0) {
+                            val percent = (received * 100 / total).toInt().coerceIn(0, 100)
+                            if (percent != lastPercent) {
+                                lastPercent = percent
+                                onState(UpdateState.Downloading(percent))
+                            }
+                        }
                     }
                 }
             }
-            val actual = FileHashes.sha256Hex(digest)
-            if (!actual.equals(file.sha256, ignoreCase = true)) {
-                dest.delete()
-                throw IllegalStateException("SHA-256 mismatch for ${file.path}")
-            }
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    private fun fetchVersionInfo(): VersionInfo {
-        var lastError: Exception? = null
-        for (attempt in 1..AppConfig.MAX_RETRIES) {
-            try {
-                val json = httpGet(AppConfig.VERSION_JSON_URL)
-                return VersionParser.parse(json)
-            } catch (e: Exception) {
-                lastError = e
-                Log.w(TAG, "version.json attempt $attempt failed: ${e.message}")
-                if (attempt < AppConfig.MAX_RETRIES) {
-                    Thread.sleep(AppConfig.RETRY_BASE_DELAY_MS * attempt)
-                }
-            }
-        }
-        throw IllegalStateException("Не удалось получить version.json", lastError)
-    }
-
-    private fun httpGet(urlString: String): String {
-        val connection = URL(urlString).openConnection() as HttpURLConnection
-        try {
-            connection.connectTimeout = AppConfig.CONNECT_TIMEOUT_MS
-            connection.readTimeout = AppConfig.READ_TIMEOUT_MS
-            connection.instanceFollowRedirects = true
-            connection.setRequestProperty("User-Agent", "SpiderSwing-Android/${BuildConfig.VERSION_NAME}")
-            connection.setRequestProperty("Accept", "application/json")
-            connection.connect()
-            val code = connection.responseCode
-            if (code != HttpURLConnection.HTTP_OK) {
-                throw IllegalStateException("HTTP $code")
-            }
-            return connection.inputStream.bufferedReader().use { it.readText() }
+            return FileHashes.sha256Hex(digest)
         } finally {
             connection.disconnect()
         }
@@ -307,5 +219,42 @@ class UpdateManager(
 
     companion object {
         private const val TAG = "UpdateManager"
+
+        /** Version badge inside the game page: `class="game-version">v1.2.3<`. */
+        private val VERSION_BADGE = Regex("game-version[^>]*>v([0-9][^<]*)<")
+
+        private fun parseVersion(html: String): String? =
+            VERSION_BADGE.find(html)?.groupValues?.get(1)
+
+        /** Rejects non-game responses (captive portals, error pages). */
+        private fun looksLikeGame(html: String): Boolean =
+            html.contains("<html", ignoreCase = true) && VERSION_BADGE.containsMatchIn(html)
+
+        /** Turns an exception into a human-readable reason with the real cause. */
+        private fun describeError(e: Throwable?): String = when (e) {
+            null -> "Неизвестная ошибка"
+            is HttpStatusException -> e.message ?: "Ошибка HTTP"
+            is UnknownHostException ->
+                "Не удалось подключиться к raw.githubusercontent.com — проверьте доступ в интернет"
+            is SocketTimeoutException -> "Таймаут: сервер не ответил вовремя"
+            is SSLException -> "Ошибка защищённого соединения (TLS): ${e.message ?: "сертификат"}"
+            is ConnectException -> "Не удалось подключиться к серверу: ${e.message ?: "соединение отклонено"}"
+            is IOException -> "Ошибка сети: ${e.message ?: e.javaClass.simpleName}"
+            else -> e.message ?: e.javaClass.simpleName
+        }
+    }
+}
+
+/** Non-200 HTTP response, carrying the code and reason for the error message. */
+private class HttpStatusException(code: Int, reason: String?) :
+    Exception(httpErrorMessage(code, reason))
+
+private fun httpErrorMessage(code: Int, reason: String?): String {
+    val base = "HTTP $code" + (reason?.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
+    return base + when (code) {
+        404 -> " — файл не найден в репозитории"
+        403, 429 -> " — превышен лимит запросов GitHub Raw, попробуйте позже"
+        in 500..599 -> " — сервер GitHub недоступен, попробуйте позже"
+        else -> ""
     }
 }

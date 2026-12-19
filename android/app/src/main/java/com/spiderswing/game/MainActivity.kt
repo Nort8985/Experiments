@@ -204,34 +204,17 @@ class MainActivity : AppCompatActivity() {
                     loadGame()
                 }
             }
-            is UpdateState.UpdateAvailable -> {
-                showOverlay()
-                binding.updateStatus.text = getString(R.string.update_available)
-                binding.updateVersions.text = getString(
-                    R.string.update_versions,
-                    state.current,
-                    state.remote
-                )
-            }
             is UpdateState.Downloading -> {
                 showOverlay()
                 binding.updateStatus.text = getString(R.string.update_downloading)
+                binding.updateVersions.text = getString(
+                    R.string.update_versions,
+                    storage.getCurrentVersion() ?: AppConfig.BUNDLED_VERSION,
+                    "…"
+                )
                 binding.updateProgress.progress = state.percent
                 binding.updatePercent.text = getString(R.string.update_percent, state.percent)
-                binding.updateFiles.text = getString(
-                    R.string.update_files,
-                    state.filesDone + 1,
-                    state.filesTotal,
-                    state.currentFile
-                )
-            }
-            is UpdateState.Verifying -> {
-                showOverlay()
-                binding.updateStatus.text = getString(R.string.update_verifying)
-            }
-            is UpdateState.Switching -> {
-                showOverlay()
-                binding.updateStatus.text = getString(R.string.update_switching)
+                binding.updateFiles.text = ""
             }
             is UpdateState.Done -> {
                 if (gameLoaded) {
@@ -248,19 +231,6 @@ class MainActivity : AppCompatActivity() {
                 binding.updateError.text = state.message
                 binding.updateError.visibility = View.VISIBLE
                 binding.btnRetry.visibility = View.VISIBLE
-                binding.btnPlayOffline.visibility =
-                    if (state.hasLocalGame) View.VISIBLE else View.GONE
-            }
-            is UpdateState.AppUpdateRequired -> {
-                showOverlay()
-                binding.updateStatus.text = getString(R.string.update_error_title)
-                binding.updateError.text = getString(
-                    R.string.update_app_required,
-                    state.requiredMin,
-                    state.currentAppVersionCode
-                )
-                binding.updateError.visibility = View.VISIBLE
-                binding.btnRetry.visibility = View.GONE
                 binding.btnPlayOffline.visibility =
                     if (state.hasLocalGame) View.VISIBLE else View.GONE
             }
