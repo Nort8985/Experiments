@@ -63,13 +63,15 @@ class MainActivity : AppCompatActivity() {
         webView.settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
         webView.settings.builtInZoomControls = false
         webView.settings.displayZoomControls = false
-        webView.settings.supportZoom = false
+        webView.settings.setSupportZoom(false)
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", object : WebViewAssetLoader.PathHandler {
-                override fun shouldInterceptRequest(request: Uri): WebResourceResponse? {
-                    val path = request.path?.removePrefix("/assets/") ?: return null
-                    val file = FileHashes.resolveWithin(storage.currentDir, path) ?: return null
+                override fun handle(path: String): WebResourceResponse? {
+                    // path is the request path or its suffix after "/assets/".
+                    val relative = path.removePrefix("/assets/").removePrefix("/")
+                    val file = FileHashes.resolveWithin(storage.currentDir, relative)
+                        ?: return null
                     if (!file.isFile) return null
                     val mime = mimeTypeFor(file.name)
                     return try {
