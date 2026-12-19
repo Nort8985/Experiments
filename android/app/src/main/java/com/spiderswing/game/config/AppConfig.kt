@@ -3,7 +3,7 @@ package com.spiderswing.game.config
 /**
  * Central configuration for the game update system.
  *
- * The game content (index.html, assets/**) lives in this GitHub repository.
+ * The game content (index.html plus the assets folder) lives in this repository.
  * The app fetches version.json and game files from GitHub Raw over HTTPS.
  * No personal access token is required for a public repository.
  */
