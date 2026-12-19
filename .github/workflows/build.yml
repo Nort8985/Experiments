@@ -79,12 +79,27 @@ jobs:
           set -o pipefail
           ./gradlew :app:assembleDebug --stacktrace 2>&1 | tee gradle-build.log || {
             status=$?
-            echo "::group::Gradle failure details"
-            tail -60 gradle-build.log
-            echo "::endgroup::"
-            grep -E "^e: |What went wrong|Caused by:|error: |AAPT" gradle-build.log | tail -10 | while IFS= read -r line; do
-              echo "::error::${line:0:250}"
-            done
+            ERRORS=$(grep -E "^e: " gradle-build.log | head -60)
+            {
+              echo "### Gradle build failed (exit $status)"
+              echo '```'
+              if [ -n "$ERRORS" ]; then printf '%s\n' "$ERRORS"; else tail -60 gradle-build.log; fi
+              echo '```'
+              echo '### Kotlin sources on runner'
+              echo '```'
+              find app/src/main/java -name '*.kt' | sort
+              echo '--- AppConfig.kt head ---'
+              head -14 app/src/main/java/com/spiderswing/game/config/AppConfig.kt 2>&1
+              echo '--- UpdateManager imports ---'
+              head -14 app/src/main/java/com/spiderswing/game/update/UpdateManager.kt 2>&1
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            if [ -n "$ERRORS" ]; then
+              ESCAPED=$(printf '%s' "$ERRORS" | sed 's/$/%0A/' | tr -d '\n')
+              echo "::error::Kotlin compilation errors:%0A${ESCAPED}"
+            else
+              echo "::error::Build failed without compiler errors; see step summary. Last line: $(tail -1 gradle-build.log | cut -c1-200)"
+            fi
             exit $status
           }
 
