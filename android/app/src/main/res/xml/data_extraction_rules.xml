@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cloud backup rules (Android 12+). Game content is re-downloadable, so it is
+     excluded; WebView data (saves) and preferences are included. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="game/" />
+        <include domain="sharedpref" path="game_meta.xml" />
+        <include domain="file" path="webview/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="game/" />
+    </device-transfer>
+</data-extraction-rules>

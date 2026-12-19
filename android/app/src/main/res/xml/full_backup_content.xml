@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup rules (Android < 12). Game content is excluded. -->
+<full-backup-content>
+    <exclude domain="file" path="game/" />
+</full-backup-content>
