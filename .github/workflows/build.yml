@@ -75,7 +75,18 @@ jobs:
 
       - name: Build APK
         working-directory: android
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebug --stacktrace 2>&1 | tee gradle-build.log || {
+            status=$?
+            echo "::group::Gradle failure details"
+            tail -60 gradle-build.log
+            echo "::endgroup::"
+            grep -E "^e: |What went wrong|Caused by:|error: |AAPT" gradle-build.log | tail -10 | while IFS= read -r line; do
+              echo "::error::${line:0:250}"
+            done
+            exit $status
+          }
 
       - name: Collect APK
         run: |

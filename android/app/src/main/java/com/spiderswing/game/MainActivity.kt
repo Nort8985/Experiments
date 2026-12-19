@@ -66,9 +66,9 @@ class MainActivity : AppCompatActivity() {
         webView.settings.supportZoom = false
 
         val assetLoader = WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", object : WebViewAssetLoader.AssetLoader {
-                override fun onLoadResource(url: Uri): WebResourceResponse? {
-                    val path = url.path?.removePrefix("/assets/") ?: return null
+            .addPathHandler("/assets/", object : WebViewAssetLoader.PathHandler {
+                override fun shouldInterceptRequest(request: Uri): WebResourceResponse? {
+                    val path = request.path?.removePrefix("/assets/") ?: return null
                     val file = FileHashes.resolveWithin(storage.currentDir, path) ?: return null
                     if (!file.isFile) return null
                     val mime = mimeTypeFor(file.name)
