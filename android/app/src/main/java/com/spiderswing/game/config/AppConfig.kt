@@ -17,7 +17,7 @@ object AppConfig {
         "https://raw.githubusercontent.com/$GITHUB_OWNER/$GITHUB_REPO/$GITHUB_BRANCH/index.html"
 
     /** Version of the game copy bundled into the APK (assets/game). */
-    const val BUNDLED_VERSION = "1.1.3"
+    const val BUNDLED_VERSION = "1.1.4"
 
     /** URL the WebView loads. Served locally from filesDir/game/current via WebViewAssetLoader. */
     const val GAME_URL = "https://appassets.androidplatform.net/assets/index.html"
