@@ -31,7 +31,7 @@ GitHub Actions пересчитает хеши, поднимет версию в
 ├── version.json                # манифест версий: version, minAppVersion, файлы + SHA-256
 ├── assets/                     # (опционально) внешние ресурсы игры: css/, js/, images/, sounds/
 ├── scripts/
-│   └── update_version.py       # пересчёт хешей и bump версии (запускается в CI)
+│   └── update_version.py       # пересчёт хешей, bump версии, синхронизация бейджа версии в игре (запускается в CI)
 ├── .github/workflows/
 │   └── build.yml               # GitHub Actions: версия + сборка APK + публикация в Releases
 └── android/                    # Android-проект (Kotlin, Gradle, AndroidX)
