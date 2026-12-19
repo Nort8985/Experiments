@@ -20,6 +20,7 @@ import com.spiderswing.game.update.FileHashes
 import com.spiderswing.game.update.GameStorage
 import com.spiderswing.game.update.UpdateManager
 import com.spiderswing.game.update.UpdateState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -28,6 +29,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var storage: GameStorage
     private lateinit var updateManager: UpdateManager
     private var gameLoaded = false
+    private var updateJob: Job? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,7 +49,22 @@ class MainActivity : AppCompatActivity() {
         updateManager = UpdateManager(this, storage) { state ->
             runOnUiThread { renderState(state) }
         }
-        lifecycleScope.launch { updateManager.run() }
+        // Updates are manual only: the game starts instantly from the local
+        // copy, and the check runs when the player presses "Обновить игру"
+        // in the main menu. The sole exception is a device with no local
+        // game at all (bundled seed failed) — then one auto update is the
+        // only way to get the game.
+        if (storage.hasGame()) {
+            loadGame()
+        } else {
+            runUpdateCheck()
+        }
+    }
+
+    /** Starts an update check unless one is already running. */
+    private fun runUpdateCheck() {
+        if (updateJob?.isActive == true) return
+        updateJob = lifecycleScope.launch { updateManager.run() }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -95,6 +112,25 @@ class MainActivity : AppCompatActivity() {
                 return null
             }
 
+            // The game's main-menu button "Обновить игру" navigates to this
+            // special URL; the navigation is swallowed here and turned into
+            // an update check (no JS bridge into the WebView).
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: android.webkit.WebResourceRequest?
+            ): Boolean {
+                val url = request?.url
+                if (url != null &&
+                    url.scheme == "https" &&
+                    url.host == "appassets.androidplatform.net" &&
+                    url.path == UPDATE_REQUEST_PATH
+                ) {
+                    runUpdateCheck()
+                    return true
+                }
+                return false
+            }
+
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 Log.d(TAG, "Page started: $url")
@@ -118,12 +154,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupUpdateUi() {
-        binding.btnRetry.setOnClickListener {
-            binding.updateError.visibility = View.GONE
-            binding.btnRetry.visibility = View.GONE
-            lifecycleScope.launch { updateManager.run() }
+        binding.btnRetry.setOnClickListener { runUpdateCheck() }
+        binding.btnPlayOffline.setOnClickListener {
+            if (gameLoaded) hideOverlay() else loadGame()
         }
-        binding.btnPlayOffline.setOnClickListener { loadGame() }
         binding.appVersion.text = getString(
             R.string.app_version_footer,
             storage.getCurrentVersion() ?: AppConfig.BUNDLED_VERSION,
@@ -158,8 +192,18 @@ class MainActivity : AppCompatActivity() {
                 binding.updateProgress.progress = 0
                 binding.updatePercent.text = ""
                 binding.updateFiles.text = ""
+                binding.updateError.visibility = View.GONE
+                binding.btnRetry.visibility = View.GONE
+                binding.btnPlayOffline.visibility = View.GONE
             }
-            is UpdateState.UpToDate -> loadGame()
+            is UpdateState.UpToDate -> {
+                if (gameLoaded) {
+                    hideOverlay()
+                    toast(getString(R.string.update_up_to_date, state.version))
+                } else {
+                    loadGame()
+                }
+            }
             is UpdateState.UpdateAvailable -> {
                 showOverlay()
                 binding.updateStatus.text = getString(R.string.update_available)
@@ -189,7 +233,15 @@ class MainActivity : AppCompatActivity() {
                 showOverlay()
                 binding.updateStatus.text = getString(R.string.update_switching)
             }
-            is UpdateState.Done -> loadGame()
+            is UpdateState.Done -> {
+                if (gameLoaded) {
+                    hideOverlay()
+                    toast(getString(R.string.update_applied, state.version))
+                    binding.webview.reload()
+                } else {
+                    loadGame()
+                }
+            }
             is UpdateState.Error -> {
                 showOverlay()
                 binding.updateStatus.text = getString(R.string.update_error_title)
@@ -218,6 +270,19 @@ class MainActivity : AppCompatActivity() {
     private fun showOverlay() {
         binding.updateOverlay.visibility = View.VISIBLE
         binding.webview.visibility = View.GONE
+    }
+
+    /** Hides the update overlay and brings the running game back, if any. */
+    private fun hideOverlay() {
+        binding.updateOverlay.visibility = View.GONE
+        binding.updateError.visibility = View.GONE
+        binding.btnRetry.visibility = View.GONE
+        binding.btnPlayOffline.visibility = View.GONE
+        if (gameLoaded) binding.webview.visibility = View.VISIBLE
+    }
+
+    private fun toast(message: String) {
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun loadGame() {
@@ -289,5 +354,8 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "MainActivity"
+
+        /** Path the game navigates to when the player requests an update. */
+        private const val UPDATE_REQUEST_PATH = "/assets/__update"
     }
 }
