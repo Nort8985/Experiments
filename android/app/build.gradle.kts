@@ -27,17 +27,17 @@ android {
     //   KEY_PASSWORD       - key password
     val keystoreFile = System.getenv("KEYSTORE_FILE")?.let { File(it) }
     val keystorePassword = System.getenv("KEYSTORE_PASSWORD")
-    val keyAlias = System.getenv("KEY_ALIAS")
-    val keyPassword = System.getenv("KEY_PASSWORD")
+    val envKeyAlias = System.getenv("KEY_ALIAS")
+    val envKeyPassword = System.getenv("KEY_PASSWORD")
     if (keystoreFile != null && keystoreFile.exists() &&
-        !keystorePassword.isNullOrBlank() && !keyAlias.isNullOrBlank() && !keyPassword.isNullOrBlank()
+        !keystorePassword.isNullOrBlank() && !envKeyAlias.isNullOrBlank() && !envKeyPassword.isNullOrBlank()
     ) {
         signingConfigs {
             create("release") {
                 storeFile = keystoreFile
                 storePassword = keystorePassword
-                keyAlias = keyAlias
-                keyPassword = keyPassword
+                keyAlias = envKeyAlias
+                keyPassword = envKeyPassword
             }
         }
     }

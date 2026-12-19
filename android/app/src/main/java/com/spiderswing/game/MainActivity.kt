@@ -130,14 +130,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupBackHandling() {
-        onBackPressedDispatcher.addCallback(this) {
-            val webView = binding.webview
-            if (webView.visibility == View.VISIBLE && webView.canGoBack()) {
-                webView.goBack()
-            } else {
-                finish()
+        // Object expression instead of the addCallback { } extension so the
+        // code only needs androidx.activity (Java), not activity-ktx.
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : androidx.activity.OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    val webView = binding.webview
+                    if (webView.visibility == View.VISIBLE && webView.canGoBack()) {
+                        webView.goBack()
+                    } else {
+                        finish()
+                    }
+                }
             }
-        }
+        )
     }
 
     private fun renderState(state: UpdateState) {
