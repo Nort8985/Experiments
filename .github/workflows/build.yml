@@ -36,7 +36,11 @@ jobs:
           cache: gradle
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        # packages задан явно: legacy-пакет 'tools' больше не существует в
+        # каталоге SDK Google, а дефолт экшена может снова его вернуть.
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
