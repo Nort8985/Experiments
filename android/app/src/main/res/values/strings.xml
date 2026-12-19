@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ПАУТИНА</string>
+    <string name="game_title">ПАУТИНА</string>
+    <string name="game_subtitle">ПОЛЁТ НАД ГОРОДОМ</string>
+    <string name="update_checking">Проверка обновлений…</string>
+    <string name="update_available">Доступно обновление игры</string>
+    <string name="update_versions">Текущая версия: %1$s\nНовая версия: %2$s</string>
+    <string name="update_downloading">Загрузка обновления…</string>
+    <string name="update_percent">%1$d%%</string>
+    <string name="update_files">Файл %1$d из %2$d: %3$s</string>
+    <string name="update_verifying">Проверка целостности файлов…</string>
+    <string name="update_switching">Установка обновления…</string>
+    <string name="update_error_title">Не удалось обновить игру</string>
+    <string name="update_retry">Повторить</string>
+    <string name="update_play_offline">Играть</string>
+    <string name="update_no_game">Игра ещё не загружена. Проверьте соединение и нажмите «Повторить».</string>
+    <string name="update_app_required">Эта версия игры требует обновление приложения (minAppVersion: %1$d, текущая версия приложения: %2$d). Установите новый APK из Releases.</string>
+    <string name="app_version_footer">Игра v%1$s · Приложение v%2$s</string>
+</resources>

@@ -1,0 +1,107 @@
+name: Build & Release
+
+# Single pipeline:
+#  1. Recompute game file hashes and bump version.json when the game changed.
+#  2. Sync the bundled fallback copy (android/app/src/main/assets/game/).
+#  3. Build the APK with Gradle.
+#  4. Publish the APK to GitHub Releases:
+#       - push to main  -> rolling release "latest"
+#       - tag v*        -> release for that tag
+#       - manual run    -> artifact only (no release)
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Update version.json (game files changed?)
+        if: github.ref == 'refs/heads/main'
+        run: python3 scripts/update_version.py
+
+      - name: Sync bundled fallback game copy
+        if: github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p android/app/src/main/assets/game
+          cp index.html android/app/src/main/assets/game/index.html
+          cp version.json android/app/src/main/assets/game/version.json
+          if [ -d assets ]; then
+            mkdir -p android/app/src/main/assets/game/assets
+            cp -r assets/. android/app/src/main/assets/game/assets/
+          fi
+
+      - name: Commit version.json and bundled copy
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add version.json android/app/src/main/assets/game/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update game version [skip ci]"
+            git push
+          else
+            echo "No version changes to commit"
+          fi
+
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Collect APK
+        run: |
+          VERSION=$(python3 -c "import json; print(json.load(open('version.json'))['version'])")
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist/spider-swing-${VERSION}-debug.apk"
+          echo "APK=dist/spider-swing-${VERSION}-debug.apk" >> "$GITHUB_ENV"
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "Game version: ${VERSION}"
+
+      - name: Publish to rolling Release 'latest'
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "Spider Swing — latest (игра v${{ env.VERSION }})"
+          files: ${{ env.APK }}
+          fail_on_unmatched_files: true
+
+      - name: Publish to Release for tag
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.APK }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: spider-swing-apk
+          path: ${{ env.APK }}
+          if-no-files-found: error
