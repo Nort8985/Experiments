@@ -62,12 +62,13 @@ def package_app(desktop: Path, build_dir: Path) -> Path:
 
     if build_dir.exists():
         shutil.rmtree(build_dir)
-    _notice(f"[3/4] electron-packager -> {build_dir}")
+    _notice(f"[3/4] electron-packager --no-asar -> {build_dir}")
     subprocess.run(
         [
             _which("npx", "npx.cmd"), "--no-install", "electron-packager",
             ".", "SpiderSwing",
             "--platform=win32", "--arch=x64",
+            "--no-asar",
             "--out", str(build_dir), "--overwrite",
         ],
         cwd=desktop, env=env, check=True,
@@ -86,6 +87,10 @@ def verify(app: Path, game: Path) -> None:
         if f.read(2) != b"MZ":
             raise SystemExit("SpiderSwing.exe не является PE-файлом (нет MZ)")
     packed_game = app / "resources" / "app" / "index.html"
+    if not packed_game.is_file():
+        res = app / "resources"
+        listing = ", ".join(sorted(p.name for p in res.iterdir())) if res.is_dir() else "no resources dir"
+        raise SystemExit(f"нет resources/app/index.html; resources: {listing}")
     if game.read_bytes() != packed_game.read_bytes():
         raise SystemExit("index.html внутри приложения отличается от корневого")
     _notice(f"[4/4] verify OK: MZ + game bytes identical ({exe.name})")
