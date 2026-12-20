@@ -27,12 +27,14 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
           cache-dependency-path: desktop/package-lock.json
 
       - name: Build Windows x64 exe
         working-directory: desktop
+        env:
+          PYTHONUTF8: '1'
         run: python build_win.py
 
       - name: Upload artifact

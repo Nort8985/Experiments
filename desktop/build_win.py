@@ -10,8 +10,23 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 import zipfile
 from pathlib import Path
+
+# Windows-консоль CI (cp1252) не понимает кириллицу — принудительно utf-8,
+# иначе print() падает с UnicodeEncodeError до начала сборки.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+
+def _notice(msg: str) -> None:
+    # Аннотация попадает в API запуска (см. gh api .../annotations) —
+    # логи шагов недоступны из песочницы.
+    print(f"::notice::{msg}")
 
 
 def _which(*names):
@@ -26,7 +41,7 @@ def copy_game(desktop: Path, repo: Path) -> Path:
     src = repo / "index.html"
     dst = desktop / "index.html"
     shutil.copyfile(src, dst)
-    print(f"[1/4] игра скопирована: {src} -> {dst} ({dst.stat().st_size} bytes)")
+    _notice(f"[1/4] game copied: {dst.stat().st_size} bytes")
     return dst
 
 
@@ -37,17 +52,17 @@ def package_app(desktop: Path, build_dir: Path) -> Path:
 
     bins = desktop / "node_modules" / ".bin"
     if not any(bins.glob("electron-packager*")):
-        print("[2/4] npm install ...")
+        _notice("[2/4] npm install ...")
         subprocess.run(
             [_which("npm", "npm.cmd"), "install", "--no-audit", "--no-fund"],
             cwd=desktop, env=env, check=True,
         )
     else:
-        print("[2/4] node_modules уже установлены")
+        _notice("[2/4] node_modules present")
 
     if build_dir.exists():
         shutil.rmtree(build_dir)
-    print(f"[3/4] electron-packager -> {build_dir}")
+    _notice(f"[3/4] electron-packager -> {build_dir}")
     subprocess.run(
         [
             _which("npx", "npx.cmd"), "--no-install", "electron-packager",
@@ -67,12 +82,13 @@ def verify(app: Path, game: Path) -> None:
     exe = app / "SpiderSwing.exe"
     if not exe.is_file():
         raise SystemExit(f"нет exe: {exe}")
-    if exe.read_bytes()[:2] != b"MZ":
-        raise SystemExit("SpiderSwing.exe не является PE-файлом (нет MZ)")
+    with open(exe, "rb") as f:
+        if f.read(2) != b"MZ":
+            raise SystemExit("SpiderSwing.exe не является PE-файлом (нет MZ)")
     packed_game = app / "resources" / "app" / "index.html"
     if game.read_bytes() != packed_game.read_bytes():
         raise SystemExit("index.html внутри приложения отличается от корневого")
-    print(f"[4/4] проверки OK: {exe} (MZ), игра байт-в-байт совпадает")
+    _notice(f"[4/4] verify OK: MZ + game bytes identical ({exe.name})")
 
 
 def make_zip(app: Path, build_dir: Path, zip_out: Path) -> None:
@@ -102,9 +118,20 @@ def main() -> int:
         or (repo / "dist-desktop" / "SpiderSwing-win-x64.zip")
     )
     make_zip(app, build_dir, zip_out)
-    print(f"OK: {zip_out}")
+    _notice(f"OK: {zip_out.name} ({zip_out.stat().st_size} bytes)")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except SystemExit as exc:
+        if exc.code not in (0, None):
+            print(f"::error::build_win.py: {exc}", file=sys.stderr)
+        raise
+    except Exception as exc:
+        # Попадает в аннотации запуска — логи шагов из песочницы не читаются.
+        traceback.print_exc()
+        print(f"::error::build_win.py failed: {type(exc).__name__}: {exc}",
+              file=sys.stderr)
+        sys.exit(1)
