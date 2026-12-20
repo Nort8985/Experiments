@@ -13,3 +13,8 @@ android/.gradle/
 # Misc
 dist/
 __pycache__/
+
+# Desktop (Electron)
+desktop/node_modules/
+desktop/index.html
+dist-desktop/
