@@ -1,10 +1,10 @@
 {
-  "version": "1.1.5",
+  "version": "1.1.6",
   "minAppVersion": 1,
   "files": [
     {
       "path": "index.html",
-      "sha256": "10719cd3b037a6511e507a28eb821ba42f95467e321367627906fad008dacf1d"
+      "sha256": "fb4dda90bb203fb08c16c9bb6799bb6aa42adea4cd7086c5f695a54e63c2fb7e"
     }
   ]
 }
