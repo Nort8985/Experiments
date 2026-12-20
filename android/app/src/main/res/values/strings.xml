@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ПАУТИНА</string>
+    <string name="app_name">Spider-Man FanMade</string>
     <string name="game_title">ПАУТИНА</string>
     <string name="game_subtitle">ПОЛЁТ НАД ГОРОДОМ</string>
     <string name="update_checking">Проверка обновлений…</string>
