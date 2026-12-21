@@ -110,7 +110,8 @@ class MainActivity : AppCompatActivity() {
                 if (url.scheme == "https" && url.host == "appassets.androidplatform.net") {
                     // Мультиплеер: fetch игры на /assets/__mp/ — нативный релей
                     // к хосту комнаты (URL-перехват вместо JS-моста).
-                    if (url.path != null && url.path.startsWith(MP_PATH)) {
+                    val path = url.path
+                    if (path != null && path.startsWith(MP_PATH)) {
                         return MpRelay.handle(url)
                     }
                     return assetLoader.shouldInterceptRequest(url)
