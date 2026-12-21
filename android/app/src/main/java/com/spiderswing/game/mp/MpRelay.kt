@@ -72,7 +72,9 @@ object MpRelay {
         val (ip, port) = decodeCode(code)
         synchronized(lock) {
             closeQuietly()
-            val resp = httpGet(ip, port, mapOf("op" to "connect", "name" to name), CONNECT_TIMEOUT_MS)
+            // Хост (desktop/multiplayer.js) принимает op=join — операция релея
+        // «connect» на этом шаге называется именно «join».
+        val resp = httpGet(ip, port, mapOf("op" to "join", "name" to name), CONNECT_TIMEOUT_MS)
             val json = JSONObject(resp.body)
             if (json.optBoolean("ok", false)) {
                 hostIp = ip
