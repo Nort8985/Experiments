@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const {
@@ -10,6 +10,7 @@ const {
   describeError,
   sleep
 } = require('./updater');
+const { Host, Client, decodeCode, DEFAULT_PORT } = require('./multiplayer');
 
 // Игра по кнопке «Обновить игру» уходит на этот URL (ветка location.protocol
 // === "file:" в index.html); здесь навигация перехватывается — тот же
@@ -86,6 +87,99 @@ async function runUpdate(win) {
     updating = false;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Мультиплеер (LAN): main-процесс — host-сервер и HTTP-клиент (multiplayer.js).
+// Игра в renderer общается через IPC (см. preload.js).
+// ---------------------------------------------------------------------------
+let mpHost = null;
+let mpHostAddr = null;
+let mpClient = null;
+let mpWin = null;
+
+function friendlyConnectError(err) {
+  const m = String((err && err.message) || '');
+  if (/Таймаут/.test(m)) return 'Таймаут подключения к хосту — проверьте код и сеть';
+  if (/Комната|Сессия|символ|код комнаты/i.test(m)) return m; // сообщения уже по-русски
+  if (/ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|ECONNRESET|hang up|EPIPE/.test(m)) {
+    return 'Не удалось подключиться к хосту — проверьте код комнаты и сеть';
+  }
+  return 'Ошибка подключения: ' + (m || 'неизвестная');
+}
+
+async function startHost() {
+  if (mpHostAddr) return mpHostAddr;
+  let host = new Host({ port: DEFAULT_PORT });
+  try {
+    mpHostAddr = await host.start();
+  } catch (e) {
+    // Порт занят (вторая копия игры) — берём случайный.
+    host = new Host({ port: 0 });
+    mpHostAddr = await host.start();
+  }
+  mpHost = host;
+  return mpHostAddr;
+}
+
+async function connectTo(ip, port, name, win) {
+  if (mpClient) {
+    try { mpClient.close(); } catch (e) { /* ignore */ }
+    mpClient = null;
+  }
+  const client = new Client();
+  mpClient = client;
+  mpWin = win || mpWin;
+  client.onEvent = (ev) => {
+    try {
+      if (mpWin && !mpWin.isDestroyed()) mpWin.webContents.send('mp:event', ev);
+    } catch (e) { /* ignore */ }
+  };
+  try {
+    const r = await client.connect({ ip, port, name });
+    client.startPolling();
+    return r;
+  } catch (err) {
+    mpClient = null;
+    throw new Error(friendlyConnectError(err));
+  }
+}
+
+ipcMain.handle('mp:host-start', async () => startHost());
+
+ipcMain.handle('mp:connect-code', async (e, { code, name }) => {
+  let addr;
+  try {
+    addr = decodeCode(String(code || ''));
+  } catch (err) {
+    throw new Error(err.message || 'Некорректный код комнаты');
+  }
+  const win = BrowserWindow.fromWebContents(e.sender);
+  return connectTo(addr.ip, addr.port, name || 'Игрок', win);
+});
+
+ipcMain.on('mp:send', (_e, obj) => {
+  if (mpClient) mpClient.send(obj);
+});
+
+ipcMain.on('mp:close', () => {
+  if (mpClient) {
+    try { mpClient.close(); } catch (e) { /* ignore */ }
+    mpClient = null;
+  }
+});
+
+ipcMain.on('mp:host-stop', () => {
+  if (mpHost) {
+    try { mpHost.stop(); } catch (e) { /* ignore */ }
+    mpHost = null;
+    mpHostAddr = null;
+  }
+});
+
+app.on('before-quit', () => {
+  if (mpClient) { try { mpClient.close(); } catch (e) { /* ignore */ } }
+  if (mpHost) { try { mpHost.stop(); } catch (e) { /* ignore */ } }
+});
 
 function createWindow() {
   const win = new BrowserWindow({

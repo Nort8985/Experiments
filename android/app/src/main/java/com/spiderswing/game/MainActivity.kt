@@ -16,6 +16,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewAssetLoader
 import com.spiderswing.game.config.AppConfig
 import com.spiderswing.game.databinding.ActivityMainBinding
+import com.spiderswing.game.mp.MpRelay
 import com.spiderswing.game.update.FileHashes
 import com.spiderswing.game.update.GameStorage
 import com.spiderswing.game.update.UpdateManager
@@ -107,6 +108,11 @@ class MainActivity : AppCompatActivity() {
             ): WebResourceResponse? {
                 val url = request.url
                 if (url.scheme == "https" && url.host == "appassets.androidplatform.net") {
+                    // Мультиплеер: fetch игры на /assets/__mp/ — нативный релей
+                    // к хосту комнаты (URL-перехват вместо JS-моста).
+                    if (url.path != null && url.path.startsWith(MP_PATH)) {
+                        return MpRelay.handle(url)
+                    }
                     return assetLoader.shouldInterceptRequest(url)
                 }
                 return null
@@ -293,6 +299,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        MpRelay.shutdown()
         binding.webview.destroy()
         super.onDestroy()
     }
@@ -327,5 +334,8 @@ class MainActivity : AppCompatActivity() {
 
         /** Path the game navigates to when the player requests an update. */
         private const val UPDATE_REQUEST_PATH = "/assets/__update"
+
+        /** Prefix of the multiplayer relay requests (see MpRelay). */
+        private const val MP_PATH = "/assets/__mp"
     }
 }
