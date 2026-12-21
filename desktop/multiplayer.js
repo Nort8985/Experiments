@@ -96,12 +96,21 @@ function encodeCode(ip, port) {
   return formatCode(bytesToBase32(buf));
 }
 
+const CYR_TO_LATIN = {
+  'А': 'A', 'В': 'B', 'Е': 'E', 'К': 'K', 'М': 'M', 'Н': 'H',
+  'О': 'O', 'Р': 'P', 'С': 'C', 'Т': 'T', 'Х': 'X', 'У': 'Y', 'І': 'I'
+};
+
 function decodeCode(code) {
-  const raw = String(code || '')
+  // Кириллица-двойники (русская раскладка), регистр и разделители -> чистые13.
+  const normalized = String(code || '')
     .toUpperCase()
-    .replace(/[^0-9A-Z]/g, '');
+    .replace(/[А-ЯЁІ]/g, (ch) => CYR_TO_LATIN[ch] || '');
+  const raw = normalized.replace(/[^0-9A-Z]/g, '');
   if (raw.length !== 13) {
-    throw new Error('Код комнаты должен содержать 13 символов (XXXX-XXXX-XXXXX)');
+    throw new Error(
+      'Код комнаты должен содержать 13 символов (XXXX-XXXX-XXXXX), получено: ' + raw.length
+    );
   }
   const bytes = base32ToBytes(raw);
   if (bytes.length < 8) throw new Error('Код комнаты повреждён');
