@@ -62,7 +62,7 @@
         <div class="m-chip">Город <strong id="menu-seed">#0000</strong></div>
       </div>
 
-      <div class="game-version">v1.1.14</div>
+      <div class="game-version">v1.1.15</div>
 
       <div class="tod-row" role="group" aria-label="Время суток">
         <button class="tod-btn active" data-tod="sunset">🌇 Закат</button>
@@ -86,6 +86,9 @@
     <div class="pause-card">
       <h2>Что нового</h2>
       <div class="cl-list">
+        <div class="cl-entry"><span class="cl-ver">v1.1.15</span><ul>
+          <li>Исправлен ввод кода комнаты на телефоне: русская раскладка, пробелы и автозамена клавиатуры</li>
+        </ul></div>
         <div class="cl-entry"><span class="cl-ver">v1.1.14</span><ul>
           <li>Мультиплеер по коду комнаты в локальной сети: хост в exe, подключение из exe и APK</li>
         </ul></div>
@@ -156,7 +159,7 @@
           <span id="token-val">0</span>
         </div>
         <div id="district-val" class="district-chip">Даунтаун</div>
-        <div class="game-version">v1.1.14</div>
+        <div class="game-version">v1.1.15</div>
       </div>
 
       <div class="center-col">
@@ -335,7 +338,7 @@
         <p class="mp-note">Локальная сеть. Хост запускается в exe-версии; подключиться можно из exe и APK по коду комнаты.</p>
         <button class="btn-primary" id="btn-mp-host">Создать комнату</button>
         <div class="mp-join-row">
-          <input type="text" id="mp-code" placeholder="Код комнаты" autocomplete="off" spellcheck="false" maxlength="16" />
+          <input type="text" id="mp-code" placeholder="Код комнаты" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" maxlength="32" />
           <button class="btn-primary" id="btn-mp-join">Подключиться</button>
         </div>
         <div id="mp-status"></div>
@@ -4809,6 +4812,18 @@ function mpMyName() {
   }
   return name;
 }
+// Код комнаты: русская раскладка (глиф-двойники А/В/Е/К/М/Н/О/Р/С/Т/Х/У/І),
+// любые пробелы-дефисы и регистр приводятся к чистым13 символам [0-9A-Z].
+const MP_CYR = { 'А': 'A', 'В': 'B', 'Е': 'E', 'К': 'K', 'М': 'M', 'Н': 'H',
+  'О': 'O', 'Р': 'P', 'С': 'C', 'Т': 'T', 'Х': 'X', 'У': 'Y', 'І': 'I' };
+function mpNormalizeCode(s) {
+  let out = '';
+  for (const ch of String(s || '').toUpperCase()) {
+    if (MP_CYR[ch]) out += MP_CYR[ch];
+    else if ((ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z')) out += ch;
+  }
+  return out;
+}
 function mpSetStatusText(t) {
   const el = document.getElementById('mp-status');
   if (el) el.textContent = t || '';
@@ -5087,8 +5102,12 @@ MP.hostCreate = function () {
 MP.joinFromInput = function () {
   if (MP.status !== 'idle' && MP.status !== 'connecting') return;
   const input = document.getElementById('mp-code');
-  const code = (input.value || '').trim();
+  const code = mpNormalizeCode(input.value);
   if (!code) { D('Введите код комнаты', 2500); return; }
+  if (code.length !== 13) {
+    D('Код комнаты: ожидается13 символов (XXXX-XXXX-XXXXX), получено ' + code.length, 5000);
+    return;
+  }
   MP.status = 'connecting';
   mpSetStatusText('Подключение…');
   mpConnectByCode(code, mpMyName())

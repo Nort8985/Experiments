@@ -151,11 +151,28 @@ object MpRelay {
 
     // ---- Код комнаты: зеркало encodeCode/decodeCode из desktop/multiplayer.js ----
 
+    /** Глиф-двойники кириллицы -> латиница (русская раскладка на телефоне). */
+    private val CYR_TO_LATIN = mapOf(
+        'А' to 'A', 'В' to 'B', 'Е' to 'E', 'К' to 'K', 'М' to 'M', 'Н' to 'H',
+        'О' to 'O', 'Р' to 'P', 'С' to 'C', 'Т' to 'T', 'Х' to 'X', 'У' to 'Y',
+        'І' to 'I'
+    )
+
     private fun decodeCode(code: String): Pair<String, Int> {
-        val raw = code.uppercase()
-            .filter { it in '0'..'9' || it in 'A'..'Z' }
-            .replace('O', '0').replace('I', '1').replace('L', '1')
-        require(raw.length == 13) { "Код комнаты должен содержать 13 символов (XXXX-XXXX-XXXXX)" }
+        val normalized = buildString {
+            for (ch in code.uppercase()) {
+                val mapped = CYR_TO_LATIN[ch]
+                when {
+                    mapped != null -> append(mapped)
+                    ch in '0'..'9' || ch in 'A'..'Z' -> append(ch)
+                    // прочие символы (дефисы, пробелы) отбрасываются
+                }
+            }
+        }
+        val raw = normalized.replace('O', '0').replace('I', '1').replace('L', '1')
+        require(raw.length == 13) {
+            "Код комнаты должен содержать 13 символов (XXXX-XXXX-XXXXX), получено: ${raw.length}"
+        }
         var bits = 0
         var value = 0
         val out = ArrayList<Byte>(8)
