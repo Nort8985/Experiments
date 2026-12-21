@@ -58,10 +58,13 @@ object MpRelay {
             "Cache-Control" to "no-store, no-cache, must-revalidate",
             "Content-Type" to "application/json; charset=utf-8"
         )
+        // Порядок6-аргументного конструктора: mimeType, encoding,
+        // statusCode, reasonPhrase, responseHeaders, data.
         return WebResourceResponse(
             "application/json", "UTF-8",
-            ByteArrayInputStream(body.toByteArray(Charsets.UTF_8)),
-            status, headers
+            status, "OK",
+            headers,
+            ByteArrayInputStream(body.toByteArray(Charsets.UTF_8))
         )
     }
 
@@ -94,7 +97,7 @@ object MpRelay {
     private fun opPoll(since: String, wait: String): String {
         val ip = hostIp ?: return """{"ok":false,"err":"Нет подключения к комнате"}"""
         val s = sid ?: return """{"ok":false,"err":"Нет подключения к комнате"}"""
-        val waitMs = (wait.toLongOrNull() ?: 0L).coerceIn(0L, MAX_WAIT_MS)
+        val waitMs = (wait.toLongOrNull() ?: 0L).coerceIn(0L, MAX_WAIT_MS.toLong())
         val resp = httpGet(
             ip, hostPort,
             mapOf("op" to "poll", "sid" to s, "since" to since, "wait" to waitMs.toString()),
