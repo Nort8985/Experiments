@@ -1,10 +1,18 @@
 {
-  "version": "1.1.19",
+  "version": "1.1.20",
   "minAppVersion": 1,
   "files": [
     {
-      "path": "index.html",
+      "path": "assets/game/index.html",
       "sha256": "b7370a83db0474363575c02b59c25d516475635d24d9d3f04365482c7dba68e2"
+    },
+    {
+      "path": "assets/game/version.json",
+      "sha256": "c53f048b88a82afafaea248f3f31861c19ce3fe627c7c03984fde52d6c190b1c"
+    },
+    {
+      "path": "index.html",
+      "sha256": "dda193528081018695f6487254f9be2da9dabdeec9ed6549c317081efcbbb56b"
     }
   ]
 }
