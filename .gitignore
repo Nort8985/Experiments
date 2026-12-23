@@ -18,3 +18,7 @@ __pycache__/
 desktop/node_modules/
 desktop/index.html
 dist-desktop/
+
+# Локальные копии игры (нужны только скрипту релиза; коммитить нельзя —
+# иначе CI update_version.py видит лишние файлы и бампает версию каждый пуш)
+/assets/
