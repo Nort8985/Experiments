@@ -121,7 +121,7 @@ async function startHost() {
   return mpHostAddr;
 }
 
-async function connectTo(ip, port, name, win) {
+async function connectTo(ip, port, name, win, sk) {
   if (mpClient) {
     try { mpClient.close(); } catch (e) { /* ignore */ }
     mpClient = null;
@@ -135,7 +135,7 @@ async function connectTo(ip, port, name, win) {
     } catch (e) { /* ignore */ }
   };
   try {
-    const r = await client.connect({ ip, port, name });
+    const r = await client.connect({ ip, port, name, sk });
     client.startPolling();
     return r;
   } catch (err) {
@@ -146,7 +146,7 @@ async function connectTo(ip, port, name, win) {
 
 ipcMain.handle('mp:host-start', async () => startHost());
 
-ipcMain.handle('mp:connect-code', async (e, { code, name }) => {
+ipcMain.handle('mp:connect-code', async (e, { code, name, sk }) => {
   let addr;
   try {
     addr = decodeCode(String(code || ''));
@@ -154,7 +154,7 @@ ipcMain.handle('mp:connect-code', async (e, { code, name }) => {
     throw new Error(err.message || 'Некорректный код комнаты');
   }
   const win = BrowserWindow.fromWebContents(e.sender);
-  return connectTo(addr.ip, addr.port, name || 'Игрок', win);
+  return connectTo(addr.ip, addr.port, name || 'Игрок', win, sk);
 });
 
 ipcMain.on('mp:send', (_e, obj) => {
