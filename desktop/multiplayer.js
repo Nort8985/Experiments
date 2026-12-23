@@ -3,7 +3,7 @@
 // протокол можно было повторить в Kotlin (Android) и покрыть юнит-тестами.
 //
 // Протокол (один эндпоинт /mp, query-параметры, JSON-ответы):
-//   op=join&name=..            -> {ok, sid, id, players, seq, started}
+//   op=join&name=..&sk=..      -> {ok, sid, id, players, seq, started}
 //   op=send&sid=..&d=<json>    -> {ok}           (ретранслируется всем)
 //   op=poll&sid=..&since=N&wait=W -> {ok, events, seq}   (long-poll)
 //   op=bye&sid=..              -> {ok}
@@ -22,6 +22,7 @@ const DEFAULT_PORT = 27183;
 const PROTO = 1;
 const MAX_PLAYERS = 8;
 const MAX_MSG_BYTES = 4096;
+const SKIN_KEYS = ['classic', 'gwen', 'miles', '2099', 'symbiote'];
 
 // ---------------------------------------------------------------------------
 // Код комнаты: 8 байт [proto, ip0..ip3, portHi, portLo, checksum] -> base32
@@ -237,7 +238,7 @@ class Host {
   }
 
   _roster() {
-    return [...this.sessions.values()].map((s) => ({ id: s.id, name: s.name }));
+    return [...this.sessions.values()].map((s) => ({ id: s.id, name: s.name, skin: s.skin || null }));
   }
 
   _opJoin(url, res) {
@@ -249,9 +250,12 @@ class Host {
     }
     let name = url.searchParams.get('name') || 'Игрок';
     name = String(name).replace(/[<>&"']/g, '').slice(0, 16) || 'Игрок';
+    let skin = null;
+    const skm = /^([a-z0-9]+)\.([01])\.([01])$/.exec(String(url.searchParams.get('sk') || ''));
+    if (skm && SKIN_KEYS.includes(skm[1])) skin = { key: skm[1], mask: +skm[2], suit: +skm[3] };
     const sid = randomId();
     const id = sid;
-    this.sessions.set(sid, { id, name, lastSeen: Date.now() });
+    this.sessions.set(sid, { id, name, skin, lastSeen: Date.now() });
     this._broadcast({ t: 'join', id, name, players: this._roster() });
     return this._json(res, {
       ok: true,
@@ -403,14 +407,14 @@ class Client {
     if (this.onStatus) this.onStatus(status);
   }
 
-  connect({ ip, port, name, timeoutMs = 4000 }) {
+  connect({ ip, port, name, sk = '', timeoutMs = 4000 }) {
     this.ip = ip;
     this.port = Number(port);
     this.closed = false;
     return httpGet({
       ip: this.ip,
       port: this.port,
-      params: { op: 'join', name: name || 'Игрок' },
+      params: { op: 'join', name: name || 'Игрок', sk: sk || '' },
       timeoutMs
     }).then((r) => {
       this.sid = r.sid;

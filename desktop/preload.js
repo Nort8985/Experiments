@@ -10,7 +10,7 @@ try {
   window.mp = {
     hostStart: () => ipcRenderer.invoke('mp:host-start'),
     hostStop: () => { try { ipcRenderer.send('mp:host-stop'); } catch (e) { /* ignore */ } },
-    connectByCode: (code, name) => ipcRenderer.invoke('mp:connect-code', { code, name }),
+    connectByCode: (code, name, sk) => ipcRenderer.invoke('mp:connect-code', { code, name, sk }),
     send: (obj) => { try { ipcRenderer.send('mp:send', obj); } catch (e) { /* ignore */ } },
     onEvent: (cb) => { ipcRenderer.on('mp:event', (_e, ev) => cb(ev)); },
     close: () => { try { ipcRenderer.send('mp:close'); } catch (e) { /* ignore */ } }

@@ -36,7 +36,8 @@ object MpRelay {
             when (uri.getQueryParameter("op")) {
                 "connect" -> opConnect(
                     uri.getQueryParameter("code") ?: "",
-                    uri.getQueryParameter("name") ?: "Игрок"
+                    uri.getQueryParameter("name") ?: "Игрок",
+                    uri.getQueryParameter("sk") ?: ""
                 )
                 "send" -> opSend(uri.getQueryParameter("d") ?: "")
                 "poll" -> opPoll(
@@ -68,13 +69,13 @@ object MpRelay {
         )
     }
 
-    private fun opConnect(code: String, name: String): String {
+    private fun opConnect(code: String, name: String, sk: String): String {
         val (ip, port) = decodeCode(code)
         synchronized(lock) {
             closeQuietly()
             // Хост (desktop/multiplayer.js) принимает op=join — операция релея
         // «connect» на этом шаге называется именно «join».
-        val resp = httpGet(ip, port, mapOf("op" to "join", "name" to name), CONNECT_TIMEOUT_MS)
+        val resp = httpGet(ip, port, mapOf("op" to "join", "name" to name, "sk" to sk), CONNECT_TIMEOUT_MS)
             val json = JSONObject(resp.body)
             if (json.optBoolean("ok", false)) {
                 hostIp = ip
